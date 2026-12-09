@@ -54,3 +54,12 @@ def xml_efetch_literatura() -> str:
     tipo genérico sozinho, tipo específico junto do genérico, e MedlineDate
     sem Year e sem resumo nem DOI."""
     return (FIXTURES / "efetch_pubmed_literatura.xml").read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def fila_rodando(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Isola a suíte da fila de GPU real: aponta o estado do dbf-fila para um tmp."""
+    monkeypatch.setenv("DBF_FILA_ESTADO", str(tmp_path / "dbf-fila"))
+    rodando = tmp_path / "dbf-fila" / "rodando"
+    rodando.mkdir(parents=True)
+    return rodando

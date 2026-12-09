@@ -7,6 +7,9 @@ segue [versionamento semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- Quando o LLM local recusa a conexão (fila de jobs de GPU da dbf rodando), a tool de resumo
+  avisa que o modelo está ocupado e qual job está em execução, em vez de uma falha genérica.
+  O estado da fila vem de `DBF_FILA_ESTADO` (padrão `~/.local/state/dbf-fila`).
 - Modo connector: com `TRANSPORTE=streamable-http` o servidor atende por HTTP
   (streamable-http, stateless), com teto de requisições global e por origem, validação
   do cabeçalho `Host` (`HTTP_HOSTS_PUBLICOS`) e unit
