@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from galeno_mcp.llm.fila_gpu import mensagem_llm_indisponivel
 from galeno_mcp.llm.qwen_client import QwenClient, QwenIndisponivel
 from galeno_mcp.llm.resumir import ResumoConduta, resumir
 from galeno_mcp.store.db import BaseIndisponivel, conectar
@@ -270,7 +271,7 @@ async def resumir_conduta(
             qwen_endpoint, qwen_model, timeout_segundos=timeout_segundos
         ) as cliente:
             if not await cliente.esta_vivo():
-                raise QwenIndisponivel("LLM local não respondeu")
+                raise QwenIndisponivel(mensagem_llm_indisponivel())
             resultado = await resumir(
                 cliente,
                 condicao=linha["condicao"],
@@ -283,7 +284,10 @@ async def resumir_conduta(
             condicao=linha["condicao"],
             contexto_clinico=contexto_clinico,
             url_pdf=linha.get("url_pdf"),
-            aviso=f"Não foi possível resumir: {erro}. O PDF continua acessível pelo link.",
+            aviso=(
+                f"Não foi possível resumir: {str(erro).rstrip('.')}. "
+                "O PDF continua acessível pelo link."
+            ),
         )
 
     if resultado.citacao_confere:
