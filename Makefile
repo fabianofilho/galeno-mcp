@@ -14,7 +14,7 @@ check: lint typecheck test
 sync:
 	uv run pcdt-cli sync
 serve:
-	uv run protocolos-pcdt-mcp
+	uv run galeno-mcp
 clean:
 	rm -rf .pytest_cache .ruff_cache .mypy_cache
 	find . -name __pycache__ -type d -exec rm -rf {} +

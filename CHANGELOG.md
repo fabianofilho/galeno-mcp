@@ -13,7 +13,7 @@ segue [versionamento semântico](https://semver.org/lang/pt-BR/).
 - Modo connector: com `TRANSPORTE=streamable-http` o servidor atende por HTTP
   (streamable-http, stateless), com teto de requisições global e por origem, validação
   do cabeçalho `Host` (`HTTP_HOSTS_PUBLICOS`) e unit
-  `deploy/systemd/protocolos-pcdt-connector.service`. O padrão continua stdio.
+  `deploy/systemd/galeno-connector.service`. O padrão continua stdio.
 
 ### Mudou
 
