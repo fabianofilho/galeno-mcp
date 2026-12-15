@@ -16,7 +16,7 @@ Servidor MCP de PCDTs da Conitec (pacote galeno_mcp, DuckDB local, LLM local). S
 
 ### EM PROGRESSO (parado aqui, para retomar)
 - Nada em andamento.
-  - **Como retomar:** `cd ~/Projetos/protocolos-pcdt-mcp && make check`
+  - **Como retomar:** na raiz do repositório, `make check`
 
 ### PROXIMOS PASSOS NA ORDEM
 - [ ] **Makefile e CHANGELOG com o nome antigo**: o alvo `serve` chamava `protocolos-pcdt-mcp` e o pyproject só define `galeno-mcp`; o CHANGELOG citava o unit com o nome antigo. Corrigido na branch organiza/2026-12-15 (commit "organiza: correções técnicas e de README"); falta o merge. Fonte: Makefile linha 17, CHANGELOG.md linha 16.
