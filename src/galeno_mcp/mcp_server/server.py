@@ -12,9 +12,10 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import Icon
 from pydantic import Field
 
-from galeno_mcp.config import carregar_config
+from galeno_mcp.config import Config, carregar_config
 from galeno_mcp.mcp_server.capacidades import esconder_o_que_nao_existe
 from galeno_mcp.mcp_server.limite import LimitadorPorOrigem, origem_da_requisicao
+from galeno_mcp.mcp_server.login import LoginSupabase
 from galeno_mcp.mcp_server.tools.literatura import RespostaLiteratura
 from galeno_mcp.mcp_server.tools.literatura import buscar_literatura as _buscar_literatura
 from galeno_mcp.mcp_server.tools.pcdt import RespostaConsulta, RespostaResumo
@@ -211,6 +212,38 @@ def _remover_tools_sem_llm(mcp: Any, config: Any) -> None:
         mcp.remove_tool("resumir_conduta")
 
 
+def _app_http(config: Config) -> Any:
+    """App ASGI do modo connector: o MCP, o login (se ligado) e o limite por origem.
+
+    O login fica por dentro do limite: quem estoura o teto da máquina é barrado
+    antes de o servidor gastar uma leitura no Supabase.
+    """
+    app: Any = mcp.streamable_http_app(
+        streamable_http_path=config.http_path,
+        stateless_http=config.http_stateless,
+        host=config.http_host,
+        transport_security=_seguranca_de_transporte(config),
+    )
+    if config.mcp_login == "supabase":
+        login = LoginSupabase(
+            supabase_url=config.supabase_url,
+            chave_anon=config.supabase_anon_key.get_secret_value(),
+            recurso=config.mcp_login_recurso,
+            caminho_mcp=config.http_path,
+            plano_minimo=config.mcp_login_plano_minimo,
+            limite_por_usuario=config.mcp_login_limite_por_usuario,
+            emissores=config.mcp_login_emissores or None,
+            auth_publica=config.mcp_login_auth_publica or None,
+        )
+        app = login.proteger(app)
+        logger.info(
+            "login ligado: plano %s ou acima, recurso %s",
+            config.mcp_login_plano_minimo,
+            config.mcp_login_recurso,
+        )
+    return _com_limite(app, config.http_limite_por_minuto, config.http_limite_global_por_minuto)
+
+
 def main() -> None:
     """Sobe o servidor MCP. Stdio por padrao; HTTP no modo connector."""
     config = carregar_config()
@@ -235,16 +268,7 @@ def main() -> None:
     # de base travada (ver README, modo connector).
     import uvicorn
 
-    app = _com_limite(
-        mcp.streamable_http_app(
-            streamable_http_path=config.http_path,
-            stateless_http=config.http_stateless,
-            host=config.http_host,
-            transport_security=_seguranca_de_transporte(config),
-        ),
-        config.http_limite_por_minuto,
-        config.http_limite_global_por_minuto,
-    )
+    app = _app_http(config)
     logger.info(
         "galeno-mcp em http://%s:%d%s (stateless=%s, limite %d/min por origem e "
         "%d/min global, base=%s)",
