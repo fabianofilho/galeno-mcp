@@ -1,0 +1,15 @@
+# Login por plano do IA.med no modo connector (copiar para
+# ~/.config/systemd/user/galeno-connector.service.d/70-login.conf e preencher a chave).
+# Sem este drop-in o serviço atende sem login, como antes.
+# A chave anon é pública por natureza, mas não vai para o git: fica só no drop-in.
+[Service]
+Environment=MCP_LOGIN=supabase
+Environment=MCP_LOGIN_RECURSO=https://mcp.iamed.cc/galeno/mcp
+Environment=MCP_LOGIN_PLANO_MINIMO=especialista
+# Login aberto no domínio da marca, não no host supabase.co (mcps-suite, docs/LOGIN.md).
+Environment=MCP_LOGIN_AUTH_PUBLICA=https://auth.iamed.cc
+Environment=SUPABASE_URL=https://iutwiaxeienjhvkvrcul.supabase.co
+Environment=SUPABASE_ANON_KEY=<chave anon do projeto, a mesma do iamed-mcp>
+# Opcional (padrão 60): MCP_LOGIN_LIMITE_POR_USUARIO, pedidos ao MCP por minuto, por conta.
+# Com login, os usuários do claude.ai chegam dos mesmos IPs: suba HTTP_LIMITE_POR_MINUTO
+# até o valor de HTTP_LIMITE_GLOBAL_POR_MINUTO e deixe o global como teto da máquina.

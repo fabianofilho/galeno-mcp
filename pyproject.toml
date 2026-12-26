@@ -13,6 +13,8 @@ dependencies = [
     "duckdb>=1.1",
     "typer>=0.15",
     "pydantic>=2.9",
+    # Login por plano do IA.med: token ES256 do Supabase (mcp_server/login.py).
+    "pyjwt[crypto]>=2.8",
     "pydantic-settings>=2.6",
     "jinja2>=3.1",
     "python-dotenv>=1.0",

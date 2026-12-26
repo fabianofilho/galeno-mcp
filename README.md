@@ -277,6 +277,32 @@ HTTP_HOSTS_PUBLICOS=mcp.exemplo.ts.net
 O loopback continua valendo junto, porque é assim que se testa o servidor de dentro da
 máquina.
 
+### Login com a conta do IA.med (desligado por padrão)
+
+Com `MCP_LOGIN=supabase`, o connector só atende quem entrou com a conta do
+IA.med (app.iamed.cc) e tem o plano mínimo configurado, ou trial ativo, pela mesma
+regra do app. O login é emitido pelo servidor OAuth 2.1 do Supabase do IA.med; o
+servidor só confere o token (ES256, pela chave pública do projeto) e lê o plano em
+`profiles` com o token do próprio usuário. Não há chave de serviço. Sem a variável,
+nada muda: o servidor atende sem login.
+
+| Variável | Para quê |
+| --- | --- |
+| `MCP_LOGIN` | `supabase` liga; vazio deixa aberto |
+| `MCP_LOGIN_RECURSO` | URL pública exata do MCP, por exemplo `https://mcp.iamed.cc/galeno/mcp` |
+| `MCP_LOGIN_PLANO_MINIMO` | `interno`, `residente` (padrão), `especialista`, `doutor` ou `pos-doc` |
+| `MCP_LOGIN_LIMITE_POR_USUARIO` | requisições por minuto por usuário, 60 por padrão |
+| `MCP_LOGIN_EMISSORES` | emissores aceitos no token, separados por vírgula; vazio é `SUPABASE_URL` + `/auth/v1` |
+| `MCP_LOGIN_AUTH_PUBLICA` | domínio próprio do Supabase, por exemplo `https://auth.iamed.cc` |
+| `SUPABASE_URL` | projeto do IA.med, já no padrão |
+| `SUPABASE_ANON_KEY` | chave anon ou publishable; chave secreta é recusada na subida |
+
+Respostas: 401 sem token ou com token inválido, 403 sem o plano (com o link para
+a página de planos), 503 quando não dá para ler o plano. Com login ligado, o
+servidor não sobe sem a chave anon e sem `MCP_LOGIN_RECURSO` em https. O
+`mcp_server/login.py` é cópia idêntica do iamed-mcp; o exemplo de drop-in está em
+`deploy/systemd/galeno-connector.service.d/70-login.conf.example`.
+
 ### Rodar como serviço
 
 [`deploy/systemd/galeno-connector.service`](deploy/systemd/galeno-connector.service)

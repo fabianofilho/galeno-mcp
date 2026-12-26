@@ -2,11 +2,43 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+class ChaveRecusada(ValueError):
+    """A chave do Supabase não é anon. A mensagem nunca traz a chave."""
+
+
+def _payload_jwt(chave: str) -> dict[str, object] | None:
+    partes = chave.split(".")
+    if len(partes) != 3:
+        return None
+    meio = partes[1] + "=" * (-len(partes[1]) % 4)
+    try:
+        dados = json.loads(base64.urlsafe_b64decode(meio))
+    except (binascii.Error, ValueError):
+        return None
+    return dados if isinstance(dados, dict) else None
+
+
+def validar_chave_anon(chave: str) -> None:
+    """Levanta ChaveRecusada se a chave não for anon ou publishable."""
+    if chave.startswith("sb_publishable_"):
+        return
+    if chave.startswith("sb_secret_"):
+        raise ChaveRecusada("SUPABASE_ANON_KEY é uma chave secreta; use a anon ou publishable")
+    payload = _payload_jwt(chave)
+    if payload is None:
+        raise ChaveRecusada("SUPABASE_ANON_KEY não parece chave do Supabase")
+    if payload.get("role") != "anon":
+        raise ChaveRecusada("SUPABASE_ANON_KEY não é anon; o login só lê com a chave anon")
 
 
 class Config(BaseSettings):
@@ -49,6 +81,34 @@ class Config(BaseSettings):
     # constar aqui; a alternativa seria desligar a checagem, que é pior.
     http_hosts_publicos: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
+    # --- login (connector por plano; docs/LOGIN.md na mcps-suite) ---
+    # Vazio = aberto, como sempre foi. "supabase" exige a conta do IA.med e o plano.
+    mcp_login: Literal["", "supabase"] = Field(default="")
+    # URL pública exata do MCP, como o cliente a usa (ex.: https://host/galeno/mcp).
+    mcp_login_recurso: str = Field(default="")
+    mcp_login_plano_minimo: Literal["interno", "residente", "especialista", "doutor", "pos-doc"] = (
+        Field(default="residente")
+    )
+    mcp_login_limite_por_usuario: int = Field(default=60, ge=1)
+    # Emissores aceitos no `iss`. Vazio = <SUPABASE_URL>/auth/v1, que é o que a
+    # descoberta OIDC do projeto anuncia. O primeiro vai no metadata do recurso.
+    mcp_login_emissores: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Domínio próprio do Supabase (ex.: https://auth.iamed.cc). Preenchido, o login
+    # abre nele: este servidor anuncia a si mesmo como emissor e serve o metadata de
+    # servidor de autorização com os endpoints nesse domínio. Vazio = como antes.
+    mcp_login_auth_publica: str = Field(default="")
+    # Só o login usa o Supabase do IA.med: confere o token e lê o plano de quem
+    # chama com a chave anon. Sem login, nenhuma das duas é lida.
+    supabase_url: str = Field(default="https://iutwiaxeienjhvkvrcul.supabase.co")
+    supabase_anon_key: SecretStr = Field(default=SecretStr(""))
+
+    @field_validator("mcp_login_emissores", mode="before")
+    @classmethod
+    def _dividir_emissores(cls, valor: object) -> object:
+        if isinstance(valor, str):
+            return [p.strip() for p in valor.split(",") if p.strip()]
+        return valor
+
     @field_validator("http_hosts_publicos", mode="before")
     @classmethod
     def _dividir_hosts(cls, valor: object) -> object:
@@ -69,4 +129,13 @@ class Config(BaseSettings):
 
 
 def carregar_config() -> Config:
-    return Config()
+    config = Config()
+    if config.mcp_login:
+        # Fecha antes de abrir: login ligado sem chave anon ou sem a URL pública
+        # não sobe, em vez de atender aberto numa rota pública.
+        validar_chave_anon(config.supabase_anon_key.get_secret_value())
+        if not config.mcp_login_recurso.startswith("https://"):
+            raise ValueError(
+                "MCP_LOGIN ligado exige MCP_LOGIN_RECURSO com a URL pública https do MCP"
+            )
+    return config
