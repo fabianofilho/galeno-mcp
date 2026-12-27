@@ -134,6 +134,9 @@ class LoginSupabase:
         buscar_chave: Callable[[str], Any] | None = None,
         cliente: httpx.AsyncClient | None = None,
     ) -> None:
+        # O httpx escreve cada URL em INFO, e a do perfil leva o identificador da conta: a
+        # política de privacidade não prevê isso no registro.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
         if plano_minimo not in PLANOS:
             raise ValueError(f"plano_minimo desconhecido: {plano_minimo}")
         if not recurso.endswith(caminho_mcp):
