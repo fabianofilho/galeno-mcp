@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -277,3 +278,13 @@ def test_fellow_e_o_plano_mais_alto_e_trial_nao_chega_nele() -> None:
     assert alcanca(plano_efetivo("fellow", "active", None, None), "pos-doc")
     assert not alcanca(plano_efetivo("fellow", "trialing", None, None), "fellow")
     assert not alcanca(plano_efetivo(None, None, None, "admin"), "fellow")
+
+
+@respx.mock
+def test_registro_nao_guarda_o_identificador_da_conta(caplog: pytest.LogCaptureFixture) -> None:
+    logging.getLogger("httpx").setLevel(logging.NOTSET)
+    caplog.set_level(logging.INFO)
+    rota = _perfil(respx.mock, plan_tier="residente", subscription_status="active")
+    asyncio.run(_login().conferir(_token(sub="conta-de-alguem")))
+    assert rota.called
+    assert "conta-de-alguem" not in caplog.text
