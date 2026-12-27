@@ -14,7 +14,7 @@ import pytest
 import respx
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from galeno_mcp.mcp_server.login import LoginSupabase, plano_efetivo
+from galeno_mcp.mcp_server.login import LoginSupabase, alcanca, plano_efetivo
 
 SUPA = "https://exemplo.supabase.co"
 EMISSOR = f"{SUPA}/auth/v1"
@@ -270,3 +270,10 @@ def test_auth_publica_segue_aceitando_o_iss_do_supabase() -> None:
 def test_auth_publica_tem_que_ser_https() -> None:
     with pytest.raises(ValueError, match="https"):
         _login(auth_publica="http://auth.exemplo")
+
+
+def test_fellow_e_o_plano_mais_alto_e_trial_nao_chega_nele() -> None:
+    """IAM-64: assinante Fellow abre tudo; trial e equipe seguem Pós-Doc."""
+    assert alcanca(plano_efetivo("fellow", "active", None, None), "pos-doc")
+    assert not alcanca(plano_efetivo("fellow", "trialing", None, None), "fellow")
+    assert not alcanca(plano_efetivo(None, None, None, "admin"), "fellow")
