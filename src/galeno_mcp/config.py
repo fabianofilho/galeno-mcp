@@ -86,9 +86,9 @@ class Config(BaseSettings):
     mcp_login: Literal["", "supabase"] = Field(default="")
     # URL pública exata do MCP, como o cliente a usa (ex.: https://host/galeno/mcp).
     mcp_login_recurso: str = Field(default="")
-    mcp_login_plano_minimo: Literal["interno", "residente", "especialista", "doutor", "pos-doc"] = (
-        Field(default="residente")
-    )
+    mcp_login_plano_minimo: Literal[
+        "interno", "residente", "especialista", "doutor", "pos-doc", "fellow"
+    ] = Field(default="residente")
     mcp_login_limite_por_usuario: int = Field(default=60, ge=1)
     # Emissores aceitos no `iss`. Vazio = <SUPABASE_URL>/auth/v1, que é o que a
     # descoberta OIDC do projeto anuncia. O primeiro vai no metadata do recurso.
