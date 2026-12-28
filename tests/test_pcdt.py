@@ -9,15 +9,11 @@ from typing import Any
 import duckdb
 import httpx
 import pytest
-import respx
 
-from galeno_mcp.llm.resumir import conferir_citacao
-from galeno_mcp.mcp_server.tools.pcdt import TETO_TEXTO, buscar_pcdt, resumir_conduta
+from galeno_mcp.mcp_server.tools.pcdt import TETO_TEXTO, buscar_pcdt
 from galeno_mcp.store.db import aplicar_schema, conectar, reindexar_fts
 from galeno_mcp.store.queries import buscar_condicao, gravar, por_identificador
 
-ENDPOINT = "http://llm-de-teste/v1"
-MODELO = "modelo-de-teste"
 TEXTO = "3 TRATAMENTO. Primeira linha: fármaco A, 500 mg, duas vezes ao dia, por 30 dias."
 
 
@@ -71,27 +67,6 @@ def test_por_identificador(db: duckdb.DuckDBPyConnection) -> None:
     assert por_identificador(db, "inexistente") is None
 
 
-# --- conferência da citação ------------------------------------------------
-
-
-def test_citacao_literal_confere() -> None:
-    assert conferir_citacao("Primeira linha: fármaco A, 500 mg", TEXTO) is True
-
-
-def test_citacao_parafraseada_nao_confere() -> None:
-    """O modelo às vezes 'cita' parafraseando: isso precisa ser detectado."""
-    assert conferir_citacao("O protocolo recomenda o fármaco A como primeira opção", TEXTO) is False
-
-
-def test_citacao_vazia_nao_confere() -> None:
-    assert conferir_citacao(None, TEXTO) is False
-    assert conferir_citacao("   ", TEXTO) is False
-
-
-def test_citacao_ignora_espacamento() -> None:
-    assert conferir_citacao("Primeira   linha:\n fármaco A", TEXTO) is True
-
-
 # --- tools -----------------------------------------------------------------
 
 
@@ -110,206 +85,7 @@ async def test_consulta_traz_link_oficial(caminho_db: str) -> None:
     assert resposta.resultados[0].secoes_disponiveis == ["tratamento"]
 
 
-@respx.mock
-async def test_resumo_marca_citacao_confirmada(caminho_db: str) -> None:
-    with conectar(caminho_db) as conexao:
-        gravar(conexao, [_registro()])
-    respx.get(f"{ENDPOINT}/models").mock(return_value=httpx.Response(200, json={"data": []}))
-    respx.post(f"{ENDPOINT}/chat/completions").mock(
-        return_value=_chat(
-            '{"resumo": "Fármaco A por 30 dias.", "secao_origem": "3 TRATAMENTO",'
-            ' "citacao_literal": "Primeira linha: fármaco A, 500 mg"}'
-        )
-    )
-    resposta = await resumir_conduta(
-        "asma",
-        "adulto sem comorbidade",
-        caminho_db=caminho_db,
-        qwen_endpoint=ENDPOINT,
-        qwen_model=MODELO,
-    )
-    assert resposta.resumo is not None
-    assert resposta.resumo.citacao_confere is True
-    assert resposta.aviso is not None and "não substitui" in resposta.aviso
-
-
-@respx.mock
-async def test_resumo_denuncia_citacao_inventada(caminho_db: str) -> None:
-    """Se a citação não existe no protocolo, o aviso precisa dizer isso."""
-    with conectar(caminho_db) as conexao:
-        gravar(conexao, [_registro()])
-    respx.get(f"{ENDPOINT}/models").mock(return_value=httpx.Response(200, json={"data": []}))
-    respx.post(f"{ENDPOINT}/chat/completions").mock(
-        return_value=_chat(
-            '{"resumo": "Usar fármaco B.", "secao_origem": "3", '
-            '"citacao_literal": "fármaco B, 200 mg ao dia"}'
-        )
-    )
-    resposta = await resumir_conduta(
-        "asma", "adulto", caminho_db=caminho_db, qwen_endpoint=ENDPOINT, qwen_model=MODELO
-    )
-    assert resposta.resumo is not None
-    assert resposta.resumo.citacao_confere is False
-    assert resposta.aviso is not None and "NÃO foi encontrada" in resposta.aviso
-
-
-@respx.mock
-async def test_llm_fora_do_ar_devolve_o_link(caminho_db: str) -> None:
-    with conectar(caminho_db) as conexao:
-        gravar(conexao, [_registro()])
-    respx.get(f"{ENDPOINT}/models").mock(side_effect=httpx.ConnectError("recusado"))
-    resposta = await resumir_conduta(
-        "asma", "adulto", caminho_db=caminho_db, qwen_endpoint=ENDPOINT, qwen_model=MODELO
-    )
-    assert resposta.resumo is None
-    assert resposta.url_pdf is not None
-    assert resposta.aviso is not None and "PDF continua acessível" in resposta.aviso
-
-
-async def test_protocolo_sem_texto_avisa(caminho_db: str) -> None:
-    with conectar(caminho_db) as conexao:
-        gravar(conexao, [_registro(texto_completo=None, secoes_json=None)])
-    resposta = await resumir_conduta(
-        "asma", "adulto", caminho_db=caminho_db, qwen_endpoint=ENDPOINT, qwen_model=MODELO
-    )
-    assert resposta.resumo is None
-    assert resposta.aviso is not None and "ainda não foi coletado" in resposta.aviso
-
-
-async def test_identificador_inexistente(caminho_db: str) -> None:
-    with conectar(caminho_db) as conexao:
-        gravar(conexao, [_registro()])
-    resposta = await resumir_conduta(
-        "nao-existe", "adulto", caminho_db=caminho_db, qwen_endpoint=ENDPOINT, qwen_model=MODELO
-    )
-    assert resposta.aviso is not None and "buscar_pcdt" in resposta.aviso
-
-
-# --- fração verificada -----------------------------------------------------
-
-
-def test_fracao_detecta_costura_de_trechos_reais() -> None:
-    """O caso real: frases que existem, mas em partes diferentes do documento."""
-    from galeno_mcp.llm.resumir import fracao_verificada
-
-    protocolo = (
-        "Primeira linha: fármaco A, 500 mg, duas vezes ao dia. "
-        "Muitas páginas de texto no meio do documento. "
-        "O diagnóstico precoce é fundamental para definir a dose."
-    )
-    costura = (
-        "Primeira linha: fármaco A, 500 mg, duas vezes ao dia. "
-        "O diagnóstico precoce é fundamental para definir a dose."
-    )
-    assert conferir_citacao(costura, protocolo) is False
-    assert fracao_verificada(costura, protocolo) == 1.0
-
-
-def test_fracao_zero_para_citacao_inventada() -> None:
-    from galeno_mcp.llm.resumir import fracao_verificada
-
-    assert fracao_verificada("Frase que não existe em lugar nenhum do documento.", TEXTO) == 0.0
-
-
-def test_fracao_zero_para_citacao_vazia() -> None:
-    from galeno_mcp.llm.resumir import fracao_verificada
-
-    assert fracao_verificada(None, TEXTO) == 0.0
-
-
-@respx.mock
-async def test_aviso_distingue_costura_de_invencao(caminho_db: str) -> None:
-    with conectar(caminho_db) as conexao:
-        gravar(conexao, [_registro()])
-    respx.get(f"{ENDPOINT}/models").mock(return_value=httpx.Response(200, json={"data": []}))
-    respx.post(f"{ENDPOINT}/chat/completions").mock(
-        return_value=_chat(
-            '{"resumo": "x", "secao_origem": "3", '
-            '"citacao_literal": "Frase completamente inventada sobre outro assunto."}'
-        )
-    )
-    resposta = await resumir_conduta(
-        "asma", "adulto", caminho_db=caminho_db, qwen_endpoint=ENDPOINT, qwen_model=MODELO
-    )
-    assert resposta.aviso is not None and "NÃO foi encontrada" in resposta.aviso
-
-
-def test_prompt_carrega_de_dentro_do_pacote() -> None:
-    """O prompt precisa vir do pacote instalado, não de um diretório ao lado do repo."""
-    from galeno_mcp.llm.resumir import renderizar_prompt
-
-    assert "citacao_literal" in renderizar_prompt()
-
-
-# --- marcadores de omissão na citação ----------------------------------------
-
 TRECHO_REAL = "Primeira linha: fármaco A, 500 mg, duas vezes ao dia, por 30 dias."
-
-
-def test_elipse_nas_pontas_nao_derruba_a_citacao() -> None:
-    """Bug real: '[...] ' + trecho real dava fração 0.5 e 'NÃO encontrada'."""
-    from galeno_mcp.llm.resumir import fracao_verificada
-
-    for marcador in ("[...]", "(...)", "...", chr(0x2026)):
-        citacao = f"{marcador} {TRECHO_REAL} {marcador}"
-        assert conferir_citacao(citacao, TEXTO) is True, marcador
-        assert fracao_verificada(citacao, TEXTO) == 1.0, marcador
-
-
-def test_elipse_no_meio_nao_e_contigua_mas_conta_na_fracao() -> None:
-    from galeno_mcp.llm.resumir import fracao_verificada
-
-    protocolo = (
-        "Primeira linha: fármaco A, 500 mg, duas vezes ao dia. "
-        "Muitas páginas de texto no meio do documento. "
-        "O diagnóstico precoce é fundamental para definir a dose."
-    )
-    citacao = (
-        "Primeira linha: fármaco A, 500 mg, duas vezes ao dia [...] "
-        "O diagnóstico precoce é fundamental para definir a dose."
-    )
-    assert conferir_citacao(citacao, protocolo) is False
-    assert fracao_verificada(citacao, protocolo) == 1.0
-
-
-def test_so_elipse_nao_confere() -> None:
-    from galeno_mcp.llm.resumir import fracao_verificada
-
-    assert conferir_citacao("[...]", TEXTO) is False
-    assert fracao_verificada("...", TEXTO) == 0.0
-
-
-@respx.mock
-async def test_aviso_nao_acusa_citacao_real_com_elipse(caminho_db: str) -> None:
-    with conectar(caminho_db) as conexao:
-        gravar(conexao, [_registro()])
-    respx.get(f"{ENDPOINT}/models").mock(return_value=httpx.Response(200, json={"data": []}))
-    respx.post(f"{ENDPOINT}/chat/completions").mock(
-        return_value=_chat(
-            json.dumps(
-                {"resumo": "x", "secao_origem": "3", "citacao_literal": f"[...] {TRECHO_REAL}"}
-            )
-        )
-    )
-    resposta = await resumir_conduta(
-        "asma", "adulto", caminho_db=caminho_db, qwen_endpoint=ENDPOINT, qwen_model=MODELO
-    )
-    assert resposta.resumo is not None and resposta.resumo.citacao_confere is True
-    assert resposta.aviso is not None and "ATENÇÃO" not in resposta.aviso
-
-
-async def test_resumir_aceita_id_sem_nota_de_revisao(caminho_db: str) -> None:
-    """Bug real: resumir_conduta('asma', ...) não achava 'asma (anexo alterado em ...)'."""
-    with conectar(caminho_db) as conexao:
-        gravar(
-            conexao,
-            [_registro(identificador="asma (anexo alterado em 04/09/2026)", texto_completo=None)],
-        )
-    resposta = await resumir_conduta(
-        "asma", "gestante", caminho_db=caminho_db, qwen_endpoint=ENDPOINT, qwen_model=MODELO
-    )
-    assert resposta.identificador == "asma (anexo alterado em 04/09/2026)"
-    assert resposta.aviso is not None and "ainda não foi coletado" in resposta.aviso
 
 
 # --- sinônimos e origem do resultado -------------------------------------------

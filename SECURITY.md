@@ -17,12 +17,11 @@ escrita fora de `DUCKDB_PATH` e do cache de PDFs, execução de código a partir
 ou de uma resposta do portal, e dados da consulta saindo da máquina sem estar
 documentado.
 
-Fora do escopo: o conteúdo clínico dos PCDTs (reporte à Conitec), o LLM local que você
-configurar e a disponibilidade dos portais do governo.
+Fora do escopo: o conteúdo clínico dos PCDTs (reporte à Conitec) e a disponibilidade dos portais do governo.
 
 Por padrão o servidor roda localmente por stdio, sem porta de rede. No modo connector
 (`TRANSPORTE=streamable-http`) ele escuta em HTTP, sem autenticação, com teto de
-requisições por minuto, validação do cabeçalho `Host` e somente leitura da base; nesse
-modo o LLM não é chamado. Interessa, por exemplo, contornar os tetos ou a validação de
-`Host`, ou fazer o servidor HTTP escrever na base ou chamar o LLM. Ataque distribuído de
+requisições por minuto, validação do cabeçalho `Host` e somente leitura da base.
+Interessa, por exemplo, contornar os tetos ou a validação de
+`Host`, ou fazer o servidor HTTP escrever na base. Ataque distribuído de
 negação de serviço fica fora do escopo.

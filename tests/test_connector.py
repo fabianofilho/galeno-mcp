@@ -15,9 +15,7 @@ import pytest
 from galeno_mcp.mcp_server.limite import LimitadorPorOrigem, origem_da_requisicao
 from galeno_mcp.mcp_server.tools.pcdt import (
     AVISO_BASE_TRAVADA,
-    AVISO_SEM_LLM_NO_CONNECTOR,
     buscar_pcdt,
-    resumir_conduta,
 )
 from galeno_mcp.store.db import conectar
 from galeno_mcp.store.queries import gravar
@@ -152,7 +150,6 @@ def test_padrao_continua_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TRANSPORTE", raising=False)
     config = Config(_env_file=None)  # type: ignore[call-arg]
     assert config.transporte == "stdio"
-    assert config.modo_connector is False
     assert (config.http_host, config.http_path, config.http_stateless) == (
         "127.0.0.1",
         "/mcp",
@@ -160,11 +157,11 @@ def test_padrao_continua_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_streamable_http_liga_o_modo_connector(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_streamable_http_liga_o_servidor_http(monkeypatch: pytest.MonkeyPatch) -> None:
     from galeno_mcp.config import Config
 
     monkeypatch.setenv("TRANSPORTE", "streamable-http")
-    assert Config(_env_file=None).modo_connector is True  # type: ignore[call-arg]
+    assert Config(_env_file=None).transporte == "streamable-http"  # type: ignore[call-arg]
 
 
 def test_hosts_publicos_aceita_lista_por_virgula(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -234,60 +231,6 @@ async def test_consulta_tem_teto_de_limite_no_connector() -> None:
         )
 
 
-# --- sem LLM no modo connector ------------------------------------------
-
-
-async def test_resumo_no_connector_nao_chama_o_llm(
-    caminho_db: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Sem cache de resumos, a resposta diz que não há resumo, e não inventa um."""
-    from galeno_mcp.mcp_server.tools import pcdt
-
-    with conectar(caminho_db) as conexao:
-        gravar(conexao, [_registro()])
-
-    def proibido(*_: Any, **__: Any) -> None:
-        raise AssertionError("o modo connector não pode chamar o LLM")
-
-    monkeypatch.setattr(pcdt, "QwenClient", proibido)
-    resposta = await resumir_conduta(
-        "asma",
-        "adulto sem comorbidade",
-        caminho_db=caminho_db,
-        qwen_endpoint="http://nao-deve-ser-chamado/v1",
-        qwen_model="x",
-        permitir_llm=False,
-    )
-
-    assert resposta.resumo is None
-    assert resposta.aviso == AVISO_SEM_LLM_NO_CONNECTOR
-    assert resposta.condicao == "Asma"
-    assert resposta.url_pdf == "https://www.gov.br/conitec/pcdt_asma.pdf"
-
-
-async def test_tool_do_servidor_segue_o_transporte(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A tool registrada lê TRANSPORTE: em streamable-http o LLM fica desligado."""
-    from galeno_mcp.mcp_server import server
-    from galeno_mcp.mcp_server.tools import pcdt
-
-    caminho = tmp_path / "pcdt.duckdb"
-    with conectar(caminho) as conexao:
-        gravar(conexao, [_registro()])
-
-    def proibido(*_: Any, **__: Any) -> None:
-        raise AssertionError("o modo connector não pode chamar o LLM")
-
-    monkeypatch.setattr(pcdt, "QwenClient", proibido)
-    monkeypatch.setenv("TRANSPORTE", "streamable-http")
-    monkeypatch.setenv("DUCKDB_PATH", str(caminho))
-
-    resposta = await server.resumir_conduta("asma", "gestante")
-    assert resposta.resumo is None
-    assert resposta.aviso == AVISO_SEM_LLM_NO_CONNECTOR
-
-
 # --- o servidor só lê, e a coleta escreve no mesmo arquivo -------------------
 
 
@@ -332,36 +275,3 @@ async def test_consulta_durante_coleta_avisa_em_vez_de_quebrar(tmp_path: Path) -
 
     assert resposta.total == 0
     assert resposta.aviso == AVISO_BASE_TRAVADA
-
-
-# --- resumir_conduta some do tools/list no modo connector ----------------
-
-
-async def test_resumir_conduta_some_do_tools_list_no_connector() -> None:
-    """Achado em uso real (15/11/2026): a tool ficava anunciada sempre vazia no connector.
-
-    Usa um MCPServer à parte, não o `mcp` do módulo: remove_tool muda o servidor
-    de verdade, e o `mcp` importado pelos outros testes precisa continuar com a
-    tool para não quebrar em ordem de execução diferente.
-    """
-    from mcp.server.mcpserver import MCPServer
-
-    from galeno_mcp.config import Config
-    from galeno_mcp.mcp_server.server import _remover_tools_sem_llm
-
-    def _servidor_com_resumir_conduta() -> MCPServer:
-        servidor = MCPServer("teste")
-
-        @servidor.tool()
-        async def resumir_conduta() -> None:
-            return None
-
-        return servidor
-
-    stdio = _servidor_com_resumir_conduta()
-    _remover_tools_sem_llm(stdio, Config(transporte="stdio", _env_file=None))  # type: ignore[call-arg]
-    assert "resumir_conduta" in {t.name for t in await stdio.list_tools()}
-
-    connector = _servidor_com_resumir_conduta()
-    _remover_tools_sem_llm(connector, Config(transporte="streamable-http", _env_file=None))  # type: ignore[call-arg]
-    assert "resumir_conduta" not in {t.name for t in await connector.list_tools()}

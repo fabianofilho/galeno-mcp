@@ -44,10 +44,6 @@ def validar_chave_anon(chave: str) -> None:
 class Config(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    qwen_endpoint: str = Field(default="http://127.0.0.1:8080/v1")
-    qwen_model: str = Field(default="local-model")
-    qwen_timeout_segundos: float = Field(default=180.0)
-
     duckdb_path: Path = Field(default=Path("./data/pcdt.duckdb"))
     coleta_delay_segundos: float = Field(default=1.0, ge=0.0)
     log_level: str = Field(default="INFO")
@@ -116,16 +112,6 @@ class Config(BaseSettings):
         if isinstance(valor, str):
             return [p.strip() for p in valor.split(",") if p.strip()]
         return valor
-
-    @property
-    def modo_connector(self) -> bool:
-        """No modo connector o servidor não chama o LLM nem escreve na base.
-
-        Resumir sob demanda exigiria inferência paga por quem hospeda, para
-        qualquer pessoa que chame o servidor. E o servidor nunca escreve na base
-        que ele mesmo lê: o DuckDB recusa abrir para escrita com um leitor aberto.
-        """
-        return self.transporte == "streamable-http"
 
 
 def carregar_config() -> Config:

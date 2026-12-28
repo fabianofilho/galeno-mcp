@@ -5,11 +5,15 @@ segue [versionamento semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Removido
+
+- `resumir_conduta`, os comandos `pcdt-cli resumir` e `llm` e as variáveis `QWEN_*`. O
+  projeto passa a ser só de consulta: resumir a conduta para o contexto de um paciente é
+  aplicar o protocolo ao caso, e o guia da Anvisa de 24/12/2026 trata isso como possível
+  dispositivo médico, inclusive em código aberto e gratuito.
+
 ### Adicionado
 
-- Quando o LLM local recusa a conexão (fila de jobs de GPU da dbf rodando), a tool de resumo
-  avisa que o modelo está ocupado e qual job está em execução, em vez de uma falha genérica.
-  O estado da fila vem de `DBF_FILA_ESTADO` (padrão `~/.local/state/dbf-fila`).
 - Modo connector: com `TRANSPORTE=streamable-http` o servidor atende por HTTP
   (streamable-http, stateless), com teto de requisições global e por origem, validação
   do cabeçalho `Host` (`HTTP_HOSTS_PUBLICOS`) e unit
@@ -17,8 +21,6 @@ segue [versionamento semântico](https://semver.org/lang/pt-BR/).
 
 ### Mudou
 
-- No modo connector, `resumir_conduta` não chama o LLM: devolve `resumo: null`, o link do
-  PDF e um aviso de que nenhum resumo foi gerado.
 - `consultar_protocolo` aceita `limite` de 1 a 100; acima disso a chamada é recusada.
 
 ## [0.1.0] - 2026-09-24

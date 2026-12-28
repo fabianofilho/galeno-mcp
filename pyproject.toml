@@ -1,7 +1,7 @@
 [project]
 name = "galeno-mcp"
 version = "0.1.0"
-description = "Galeno: servidor MCP local (stdio) de contexto clínico, que consulta os PCDTs vigentes da Conitec e resume a conduta com citação literal conferida"
+description = "Galeno: servidor MCP que consulta os PCDTs vigentes da Conitec e a literatura do PubMed, com o link da fonte"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
@@ -16,7 +16,6 @@ dependencies = [
     # Login por plano do IA.med: token ES256 do Supabase (mcp_server/login.py).
     "pyjwt[crypto]>=2.8",
     "pydantic-settings>=2.6",
-    "jinja2>=3.1",
     "python-dotenv>=1.0",
 ]
 

@@ -4,23 +4,17 @@ Servidor MCP de contexto clínico. O nome é de Galeno, médico e escritor da An
 sistematizou o conhecimento clínico do seu tempo.
 
 Hoje consulta os PCDTs (Protocolos Clínicos e Diretrizes Terapêuticas) do Ministério da
-Saúde/Conitec e resume a conduta recomendada para um contexto clínico específico, usando
-um LLM local. Toda resposta traz o link do PDF oficial.
+Saúde/Conitec e busca literatura no PubMed. Só consulta: não gera texto, não recebe caso de
+paciente e não sugere conduta. Toda resposta traz o link da fonte.
 
 Por padrão o servidor roda por stdio, na sua máquina, sem porta de rede. Há também um
-[modo connector](#modo-connector-servidor-http) (HTTP), em que ele só consulta: não chama
-o LLM e, portanto, não gera resumos.
+[modo connector](#modo-connector-servidor-http) (HTTP), com as mesmas ferramentas.
 
 > ### ⚠️ Não substitui o protocolo nem o julgamento clínico
 >
 > - **Não é fonte oficial.** O projeto lê o que a Conitec publica e guarda uma cópia local,
 >   que pode estar defasada em relação ao portal.
-> - **O resumo é gerado por LLM e é uma ajuda de leitura.** Protocolos têm exceções,
->   populações específicas e notas de rodapé que um resumo de seis linhas não carrega.
-> - **A citação literal é conferida, mas a interpretação não.** Ver
->   [Limitações conhecidas](#limitações-conhecidas): há um exemplo real de citação correta
->   com conclusão clínica errada.
-> - **Sem validação clínica.** Não foi avaliado por nenhum órgão e não é dispositivo médico.
+> - **É fonte de consulta.** Quem lê o protocolo e decide é o profissional.
 > - Para conduta, leia o protocolo completo. O link vem em toda resposta.
 
 ## Requisitos
@@ -29,7 +23,6 @@ o LLM e, portanto, não gera resumos.
 | --- | --- | --- |
 | Python | 3.12+ | runtime |
 | [uv](https://docs.astral.sh/uv/) | recente | dependências e venv |
-| Um LLM local com API OpenAI-compatible | - | resumo direcionado |
 | Espaço em disco | ~1 GB | base DuckDB + PDFs cacheados (protocolos são grandes) |
 
 ## Instalação
@@ -45,17 +38,13 @@ cp .env.example .env
 
 | Variável | Padrão | Observação |
 | --- | --- | --- |
-| `QWEN_ENDPOINT` | `http://127.0.0.1:8080/v1` | llama.cpp. Ollama: `:11434/v1`. LM Studio: `:1234/v1` |
-| `QWEN_MODEL` | `local-model` | llama.cpp e LM Studio aceitam qualquer nome |
 | `DUCKDB_PATH` | `./data/pcdt.duckdb` | base local |
 | `COLETA_DELAY_SEGUNDOS` | `1` | intervalo entre downloads de PDF |
 
 ```bash
-uv run pcdt-cli llm                 # confirma o LLM local
 uv run pcdt-cli sync --max-pdfs 5   # teste rápido, grava direto na base
 uv run pcdt-cli sync --publicar     # coleta (20 PDFs por execução) e troca a base no fim
 uv run pcdt-cli consultar asma
-uv run pcdt-cli resumir "asma" "paciente gestante"
 ```
 
 A coleta baixa no máximo `--max-pdfs` protocolos por execução: são ~130 PDFs grandes, e a
@@ -89,8 +78,6 @@ Para o timer rodar sem sessão aberta, habilite `loginctl enable-linger $USER`.
 ```bash
 claude mcp add galeno --scope user \
   -e DUCKDB_PATH=/caminho/para/galeno-mcp/data/pcdt.duckdb \
-  -e QWEN_ENDPOINT=http://127.0.0.1:8080/v1 \
-  -e QWEN_MODEL=local-model \
   -- uv --directory /caminho/para/galeno-mcp run galeno-mcp
 ```
 
@@ -148,29 +135,6 @@ só 43 dos 132 PCDTs da listagem tinham status, porque boa parte dos nomes do CS
 existe na tabela do portal. `status: null` não quer dizer que o protocolo não está
 aprovado; a listagem da Conitec só traz PCDTs vigentes.
 
-### `resumir_conduta(pcdt_id: str, contexto_clinico: str)`
-
-Extrai do protocolo a parte que responde ao contexto, em vez de devolver o documento
-inteiro. Aceita o `identificador` de `buscar_pcdt` ou o nome da condição sem a nota
-de revisão (por exemplo, `asma`). Precisa do LLM local e do texto completo já coletado;
-sem um dos dois, devolve só o link do PDF e um aviso dizendo o que faltou. No modo
-connector o LLM nunca é chamado e a resposta vem sempre com `resumo: null` (ver
-[abaixo](#no-modo-connector-resumir_conduta-não-resume)).
-
-```json
-{
-  "condicao": "Acidentes Ofídicos",
-  "resumo": {
-    "resumo": "O paciente deve receber soroterapia antiveneno específica para o tipo de envenenamento.",
-    "secao_origem": "1.3. Acesso a soroterapia antiveneno",
-    "citacao_literal": "é necessário utilizar a soroterapia antiveneno específica, correspondente ao tipo de envenenamento",
-    "citacao_confere": true,
-    "fracao_citacao_verificada": 1.0
-  },
-  "url_pdf": "https://www.gov.br/conitec/..."
-}
-```
-
 ### `buscar_literatura(termo: str, limite=10)`
 
 Busca sob demanda no PubMed (E-utilities) os artigos mais relevantes para um termo, na
@@ -211,23 +175,6 @@ Sem chave da NCBI, o limite é de 3 requisições por segundo (10 com `PUBMED_AP
 `.env`); para uma busca por vez isso nunca é alcançado. Falha de rede ou resposta
 inesperada do PubMed vira `aviso`, nunca uma exceção.
 
-## A citação é conferida, não só pedida
-
-O prompt exige a citação literal do trecho que sustenta o resumo. Um modelo pequeno às
-vezes "cita" parafraseando, ou, pior, costura frases reais de partes diferentes do
-documento num único bloco de aspas. Então o código confere:
-
-| Campo | O que significa |
-| --- | --- |
-| `citacao_confere` | a citação existe inteira e **contígua** no protocolo |
-| `fracao_citacao_verificada` | quanto dela existe, frase a frase (0 a 1) |
-
-Fração alta com `citacao_confere: false` é o caso mais traiçoeiro: parece legítimo na
-leitura e não é. Marcadores de omissão ("[...]", "(...)", reticências) nas pontas da
-citação são ignorados; no meio, significam que algo foi pulado, e a citação deixa de
-contar como contígua. Isso aconteceu no primeiro teste real deste projeto, com o PCDT de
-Acidentes Ofídicos, e é por isso que os dois campos existem.
-
 ## Modo connector (servidor HTTP)
 
 Por padrão o servidor fala **stdio**: o cliente sobe o processo na máquina de quem usa.
@@ -253,15 +200,6 @@ usuários no mesmo balde: ou derruba todo mundo junto, ou não protege nada. O t
 o que vale para esse tráfego; o por origem serve contra quem chama o servidor direto.
 `X-Forwarded-For` só é considerado quando a conexão vem do loopback (o proxy local), e
 vale a entrada mais à direita, a que o proxy acrescentou.
-
-### No modo connector, `resumir_conduta` não resume
-
-O servidor HTTP não chama o LLM. Resumir sob demanda faria quem hospeda pagar inferência
-para qualquer pessoa que chame o connector. Não existe cache de resumos neste projeto
-(cada resumo depende do contexto clínico perguntado), então, nesse modo, a tool devolve
-o identificador, a condição, o link do PDF, `resumo: null` e um aviso dizendo que nenhum
-resumo foi gerado. Nada é inventado no lugar. `buscar_pcdt` e `buscar_literatura` funcionam
-igual nos dois modos.
 
 ### Atrás de um proxy ou túnel, declare o nome público
 
@@ -341,16 +279,6 @@ quando a queda é real, `--forcar` publica.
 
 ## Limitações conhecidas
 
-**Conferir a citação não pega erro de interpretação.** Num teste com "paciente picado por
-cascavel", o modelo local devolveu uma citação **real e contígua** do protocolo e mesmo
-assim classificou o caso como envenenamento **botrópico**, quando cascavel é **crotálico**.
-A citação estava certa; o raciocínio em cima dela, errado. Esta é a limitação mais
-importante do projeto.
-
-**O protocolo é truncado antes de ir para o modelo.** Protocolos passam de 200 mil
-caracteres; o recorte prioriza a vizinhança das palavras do contexto perguntado, mas pode
-cortar fora a parte relevante.
-
 **A segmentação por seções é heurística.** A estrutura dos PCDTs varia entre protocolos
 antigos e novos. Quando os títulos não são reconhecíveis, `secoes_disponiveis` vem vazio e
 só o texto corrido fica disponível, de propósito, para não inventar estrutura.
@@ -359,13 +287,12 @@ só o texto corrido fica disponível, de propósito, para não inventar estrutur
 trazem a listagem completa mas pouco texto. `texto_completo_disponivel` diz quais já têm.
 Na instância do mantenedor, em 24/09/2026, eram 64 de 132 com texto; no ritmo de 20 PDFs
 por noite, a base deve completar em cerca de 4 syncs (estimativa). Até lá, PCDTs como
-hipertensão arterial sistêmica e os de HIV aparecem na consulta, mas `resumir_conduta`
-responde que o texto ainda não foi coletado. `pcdt-cli schema` mostra a contagem.
+hipertensão arterial sistêmica e os de HIV aparecem na consulta sem o texto. `pcdt-cli schema` mostra a contagem.
 
 **Quando o PCDT muda, o texto antigo é descartado.** Se a URL do PDF, a data da portaria
 ou a nota de revisão mudarem, o sync reextrai o texto, com prioridade na cota da noite. Se
 não couber na cota, ou se o download falhar, o protocolo fica sem texto até um sync
-conseguir baixar o PDF novo, em vez de resumir a versão velha com o link da nova. Quando
+conseguir baixar o PDF novo, em vez de mostrar a versão velha com o link da nova. Quando
 só a nota ou a portaria mudam e a URL continua a mesma, o PDF velho sai do cache em disco
 na hora, para não ser reextraído depois.
 
@@ -388,16 +315,11 @@ desatualizados e devolvem 403; os que funcionam terminam em `.zip`.
 
 - **Sai da máquina:** requisições ao `gov.br/conitec` e ao bucket de dados abertos do
   Ministério da Saúde, para a listagem e os PDFs públicos.
-- **Não sai:** a condição e o contexto clínico que você consulta ficam entre a base local
-  e o seu LLM local.
+- **Sai só em `buscar_literatura`:** o termo da busca vai ao PubMed.
+- **Não sai:** a condição que você consulta em `buscar_pcdt`.
 - Sem telemetria, sem analytics.
 - **No modo connector**, o que você consulta passa pela máquina que hospeda o servidor
-  (e pelo túnel ou proxy na frente dela). O contexto clínico não vai para LLM nenhum,
-  porque nesse modo o LLM não é chamado.
-
-Atenção: o `contexto_clinico` que você digita vai para o seu LLM. Se ele estiver
-hospedado fora da sua máquina, o texto vai junto, este projeto não impede isso, ao
-contrário do `revisor-notas-mcp`.
+  (e pelo túnel ou proxy na frente dela).
 
 ## Atualizando de uma base anterior
 
@@ -405,8 +327,7 @@ A versão 0.1.0 tira a nota de revisão do identificador e cria a coluna
 `nota_atualizacao`. A migração roda no próximo `pcdt-cli sync` (ou em qualquer abertura
 da base para escrita, como `pcdt-cli schema`), preserva o texto já extraído e refaz o
 índice FTS. Até lá, o servidor continua lendo a
-base antiga: os identificadores aparecem com a nota, e `resumir_conduta` aceita o nome
-sem ela.
+base antiga: os identificadores aparecem com a nota.
 
 ## Segurança
 

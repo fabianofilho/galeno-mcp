@@ -9,7 +9,7 @@ Requer [uv](https://docs.astral.sh/uv/) e Python 3.12+.
 
 ```bash
 uv sync
-cp .env.example .env     # ajuste o endpoint do seu LLM local
+cp .env.example .env
 uv run pytest -q         # testes
 uv run ruff check .      # lint
 uv run ruff format .     # formatacao
@@ -17,7 +17,7 @@ uv run mypy              # tipos
 ```
 
 Os testes rodam **offline**: as respostas das APIs externas estao mockadas com `respx`, e
-as fixtures foram capturadas de respostas reais. Nao e preciso rede nem LLM para testar.
+as fixtures foram capturadas de respostas reais. Nao e preciso rede para testar.
 
 ## Padrao de commit
 
