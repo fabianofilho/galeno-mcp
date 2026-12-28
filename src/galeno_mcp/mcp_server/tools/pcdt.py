@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
+import unicodedata
 from datetime import date
 from typing import Any, Literal
 
@@ -54,6 +57,15 @@ class Protocolo(BaseModel):
     secoes_disponiveis: list[str] = Field(default_factory=list)
     texto_completo_disponivel: bool = False
     extracao_incompleta: bool = False
+    trechos: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Só com 'detalhe': até 3 trechos literais do protocolo que mais citam esse assunto, "
+            "na ordem do texto. Não são o protocolo inteiro: exceções podem estar em outra parte. "
+            "O texto vem do PDF: o número da referência sai colado na palavra ou na medida, e "
+            "tabela perde as colunas. Dose e esquema estão certos só no PDF, em url_pdf."
+        ),
+    )
     origem: Literal["nome", "texto"] = Field(
         default="nome",
         description=(
@@ -87,7 +99,69 @@ class RespostaConsulta(BaseModel):
     aviso: str | None = None
 
 
-def _para_modelo(linha: dict[str, Any], origem: Literal["nome", "texto"] = "nome") -> Protocolo:
+MAX_TRECHOS = 3
+CARACTERES_DO_TRECHO = 900
+# Teto da resposta: os trechos só vêm nos primeiros protocolos.
+PROTOCOLOS_COM_TRECHOS = 3
+_LINHA_DE_SUMARIO = re.compile(r"\.{4,}|(?:\. ){4,}")
+# Marcas de item de bibliografia: o PCDT tem várias listas, no meio e nos apêndices.
+_BIBLIOGRAFIA = re.compile(r"(?:19|20)\d{2} ?;|et al\.|\bdoi\b|\[Internet\]|Dispon[íi]vel em")
+
+
+def _simples(texto: str) -> str:
+    """Minúsculas sem acento, para comparar."""
+    decomposto = unicodedata.normalize("NFKD", texto.lower())
+    return "".join(c for c in decomposto if not unicodedata.combining(c))
+
+
+def _radicais(detalhe: str) -> list[str]:
+    """Palavras do detalhe sem a desinência: "adulto" casa com "adultos"."""
+    palavras = {p for p in re.split(r"\W+", _simples(detalhe)) if len(p) >= 4}
+    return sorted(p[:-2] if len(p) >= 7 else p[:-1] if len(p) >= 5 else p for p in palavras)
+
+
+def _blocos(texto: str) -> list[str]:
+    """O texto em pedaços de linhas inteiras, sem o sumário e sem as listas de referências."""
+    blocos: list[str] = []
+    atual: list[str] = []
+    tamanho = 0
+    for linha in texto.splitlines():
+        if _LINHA_DE_SUMARIO.search(linha):
+            continue
+        # Fecha no fim de uma frase, para o trecho não parar no meio de um "exceto".
+        if tamanho >= CARACTERES_DO_TRECHO * 0.6 and atual and atual[-1].rstrip().endswith("."):
+            blocos.append(" ".join(atual))
+            atual, tamanho = [], 0
+        elif tamanho >= CARACTERES_DO_TRECHO:
+            blocos.append(" ".join(atual) + "...")
+            atual, tamanho = [], 0
+        atual.append(linha.strip())
+        tamanho += len(linha)
+    if atual:
+        blocos.append(" ".join(atual))
+    limpos = (re.sub(r"\s+", " ", b).strip() for b in blocos)
+    return [b for b in limpos if len(_BIBLIOGRAFIA.findall(b)) < 3]
+
+
+def _trechos(texto: str | None, detalhe: str) -> list[str]:
+    """Os trechos literais que mais citam o detalhe. Palavra que está em quase todo o
+    protocolo pesa pouco, senão "tratamento" escolheria qualquer um."""
+    radicais = _radicais(detalhe)
+    if not texto or not radicais:
+        return []
+    blocos = _blocos(texto)
+    presentes = [{r for r in radicais if re.search(rf"\b{r}", b)} for b in map(_simples, blocos)]
+    peso = {
+        r: math.log(1 + len(blocos) / n) for r in radicais if (n := sum(r in p for p in presentes))
+    }
+    notas = [sum(peso[r] for r in p) for p in presentes]
+    melhores = sorted((i for i, n in enumerate(notas) if n), key=lambda i: (-notas[i], i))
+    return [blocos[i] for i in sorted(melhores[:MAX_TRECHOS])]
+
+
+def _para_modelo(
+    linha: dict[str, Any], origem: Literal["nome", "texto"] = "nome", detalhe: str | None = None
+) -> Protocolo:
     secoes: list[str] = []
     if linha.get("secoes_json"):
         try:
@@ -107,6 +181,7 @@ def _para_modelo(linha: dict[str, Any], origem: Literal["nome", "texto"] = "nome
         secoes_disponiveis=secoes,
         texto_completo_disponivel=bool(linha.get("texto_completo")),
         extracao_incompleta=bool(linha.get("extracao_incompleta", False)),
+        trechos=_trechos(linha.get("texto_completo"), detalhe) if detalhe else [],
         origem=origem,
     )
 
@@ -130,6 +205,7 @@ async def buscar_pcdt(
     *,
     caminho_db: str,
     limite: int = 10,
+    detalhe: str | None = None,
     teto_texto: int = TETO_TEXTO,
 ) -> RespostaConsulta:
     """PCDT vigente para uma doença ou condição.
@@ -182,6 +258,9 @@ async def buscar_pcdt(
         total=total,
         retornados=len(linhas),
         truncado=truncado,
-        resultados=[_para_modelo(linha, origem) for linha in linhas],
+        resultados=[
+            _para_modelo(linha, origem, detalhe if i < PROTOCOLOS_COM_TRECHOS else None)
+            for i, linha in enumerate(linhas)
+        ],
         aviso=aviso,
     )

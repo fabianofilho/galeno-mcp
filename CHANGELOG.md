@@ -14,6 +14,9 @@ segue [versionamento semântico](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- `detalhe` em `buscar_pcdt`: trechos literais do protocolo sobre o assunto pedido.
+- Cartão (MCP App) de `buscar_pcdt`, e título e marca de somente leitura nas ferramentas.
+- A leitura do PDF fecha cada página: a coleta usa uma fração da memória de antes.
 - Modo connector: com `TRANSPORTE=streamable-http` o servidor atende por HTTP
   (streamable-http, stateless), com teto de requisições global e por origem, validação
   do cabeçalho `Host` (`HTTP_HOSTS_PUBLICOS`) e unit
