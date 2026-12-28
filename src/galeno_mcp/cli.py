@@ -10,8 +10,7 @@ import typer
 
 from galeno_mcp.coleta.sync import coletar
 from galeno_mcp.config import carregar_config
-from galeno_mcp.llm.qwen_client import QwenClient
-from galeno_mcp.mcp_server.tools.pcdt import buscar_pcdt, resumir_conduta
+from galeno_mcp.mcp_server.tools.pcdt import buscar_pcdt
 from galeno_mcp.store.db import conectar, reindexar_fts
 from galeno_mcp.store.troca import BaseSuspeita, clonar_para_construcao, publicar
 
@@ -72,37 +71,6 @@ def consultar(condicao: str) -> None:
     config = carregar_config()
     resposta = asyncio.run(buscar_pcdt(condicao, caminho_db=str(config.duckdb_path)))
     typer.echo(resposta.model_dump_json(indent=2))
-
-
-@app.command()
-def resumir(pcdt_id: str, contexto: str) -> None:
-    """Testa o resumo direcionado fora do MCP."""
-    config = carregar_config()
-    resposta = asyncio.run(
-        resumir_conduta(
-            pcdt_id,
-            contexto,
-            caminho_db=str(config.duckdb_path),
-            qwen_endpoint=config.qwen_endpoint,
-            qwen_model=config.qwen_model,
-            timeout_segundos=config.qwen_timeout_segundos,
-        )
-    )
-    typer.echo(resposta.model_dump_json(indent=2))
-
-
-@app.command()
-def llm() -> None:
-    """Verifica se o LLM local responde."""
-    config = carregar_config()
-
-    async def checar() -> None:
-        async with QwenClient(config.qwen_endpoint, config.qwen_model) as cliente:
-            vivo = await cliente.esta_vivo()
-        cor = typer.colors.GREEN if vivo else typer.colors.RED
-        typer.secho(f"LLM local {'respondendo' if vivo else 'fora do ar'}", fg=cor)
-
-    asyncio.run(checar())
 
 
 @app.command()

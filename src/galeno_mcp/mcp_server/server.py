@@ -18,9 +18,8 @@ from galeno_mcp.mcp_server.limite import LimitadorPorOrigem, origem_da_requisica
 from galeno_mcp.mcp_server.login import LoginSupabase
 from galeno_mcp.mcp_server.tools.literatura import RespostaLiteratura
 from galeno_mcp.mcp_server.tools.literatura import buscar_literatura as _buscar_literatura
-from galeno_mcp.mcp_server.tools.pcdt import RespostaConsulta, RespostaResumo
+from galeno_mcp.mcp_server.tools.pcdt import RespostaConsulta
 from galeno_mcp.mcp_server.tools.pcdt import buscar_pcdt as _buscar_pcdt
-from galeno_mcp.mcp_server.tools.pcdt import resumir_conduta as _resumir_conduta
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +61,7 @@ async def buscar_pcdt(
     Com `truncado=true`, não conte os resultados para dizer quantos protocolos
     tratam do assunto: um termo comum aparece no texto de dezenas deles.
 
-    Cada resultado traz identificador (use em resumir_conduta), nome da
+    Cada resultado traz identificador, nome da
     condição, portaria, link do PDF completo e do PCDT resumido, seções extraídas
     e se o texto completo já foi coletado. O status vem do CSV de dados abertos
     e só existe para parte dos PCDTs; null não quer dizer que o protocolo não
@@ -104,42 +103,6 @@ async def buscar_literatura(
     """
     config = carregar_config()
     return await _buscar_literatura(termo, limite=limite, api_key=config.pubmed_api_key)
-
-
-@mcp.tool(icons=ICONE)
-async def resumir_conduta(pcdt_id: str, contexto_clinico: str) -> RespostaResumo:
-    """Resume a conduta de um PCDT para um contexto clínico específico.
-
-    Em vez de devolver o protocolo inteiro, extrai a parte que responde ao
-    contexto, por exemplo "paciente com contraindicação a metformina". A
-    resposta traz sempre a citação literal do trecho que sustenta o resumo, e
-    diz se essa citação foi de fato encontrada no protocolo.
-
-    É ajuda de leitura, não substitui o protocolo: o link do PDF vem junto.
-
-    Precisa de um LLM local configurado e do texto completo do protocolo já
-    coletado; sem isso, devolve só o link do PDF e um aviso.
-
-    No modo connector (servidor HTTP público) o LLM nunca é chamado: a resposta
-    vem com `resumo=null`, o link do PDF e um aviso dizendo que nenhum resumo
-    foi gerado. Nesse caso não afirme nada sobre a conduta sem abrir o PDF.
-
-    Args:
-        pcdt_id: identificador devolvido por buscar_pcdt. O nome da
-            condição sem a nota de revisão também é aceito, por exemplo "asma".
-        contexto_clinico: a situação concreta sobre a qual se quer a conduta.
-    """
-    config = carregar_config()
-    return await _resumir_conduta(
-        pcdt_id,
-        contexto_clinico,
-        caminho_db=str(config.duckdb_path),
-        qwen_endpoint=config.qwen_endpoint,
-        qwen_model=config.qwen_model,
-        timeout_segundos=config.qwen_timeout_segundos,
-        # No modo connector o servidor não chama o LLM.
-        permitir_llm=not config.modo_connector,
-    )
 
 
 def _seguranca_de_transporte(config: Any) -> Any:
@@ -204,14 +167,6 @@ def _com_limite(app: Any, limite_por_minuto: int, limite_global: int) -> Any:
     return middleware
 
 
-def _remover_tools_sem_llm(mcp: Any, config: Any) -> None:
-    """No modo connector o LLM nunca roda (ver Config.modo_connector): resumir_conduta
-    sempre devolveria resumo=null. Anunciar a tool pra sempre decepcionar e pior que nao
-    anunciar (achado em uso real, 15/11/2026)."""
-    if config.modo_connector:
-        mcp.remove_tool("resumir_conduta")
-
-
 def _app_http(config: Config) -> Any:
     """App ASGI do modo connector: o MCP, o login (se ligado) e o limite por origem.
 
@@ -250,7 +205,6 @@ def main() -> None:
     # Este servidor so tem tools. Anunciar prompts e resources faria quem mapeia
     # o servidor gastar chamadas para descobrir lista vazia.
     esconder_o_que_nao_existe(mcp)
-    _remover_tools_sem_llm(mcp, config)
     logging.basicConfig(
         level=getattr(logging, config.log_level.upper(), logging.INFO),
         stream=sys.stderr,
@@ -262,8 +216,8 @@ def main() -> None:
         mcp.run(transport="stdio")
         return
 
-    # Modo connector. A base é aberta somente para leitura a cada requisição, o
-    # LLM nunca é chamado e o sync roda FORA deste processo. Hoje o sync grava
+    # Modo connector. A base é aberta somente para leitura a cada requisição e o
+    # sync roda FORA deste processo. Hoje o sync grava
     # direto no arquivo servido: enquanto ele roda, as consultas recebem o aviso
     # de base travada (ver README, modo connector).
     import uvicorn

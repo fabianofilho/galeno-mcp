@@ -117,7 +117,7 @@ def test_por_identificador_aceita_id_sem_nota(db: duckdb.DuckDBPyConnection) -> 
 
 async def test_servidor_le_base_v1_sem_migrar(tmp_path: Path) -> None:
     """O servidor abre em read_only: a base v1 não tem nota_atualizacao até o próximo sync."""
-    from galeno_mcp.mcp_server.tools.pcdt import buscar_pcdt, resumir_conduta
+    from galeno_mcp.mcp_server.tools.pcdt import buscar_pcdt
 
     caminho = tmp_path / "v1.duckdb"
     _base_v1(caminho)
@@ -125,8 +125,3 @@ async def test_servidor_le_base_v1_sem_migrar(tmp_path: Path) -> None:
     assert consulta.total == 1 and consulta.aviso is None
     assert consulta.resultados[0].identificador == ANTIGO
     assert consulta.resultados[0].nota_atualizacao is None
-
-    resumo = await resumir_conduta(
-        "asma", "x", caminho_db=str(caminho), qwen_endpoint="http://nada/v1", qwen_model="m"
-    )
-    assert resumo.identificador == ANTIGO

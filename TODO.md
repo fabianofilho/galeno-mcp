@@ -1,6 +1,6 @@
 # TODO, protocolos-pcdt-mcp
 
-Servidor MCP de PCDTs da Conitec (pacote galeno_mcp, DuckDB local, LLM local). Sem trabalho em andamento no momento; os próximos passos são pequenos acertos de nome.
+Servidor MCP de PCDTs da Conitec (pacote galeno_mcp, DuckDB local; só consulta, sem LLM). Sem trabalho em andamento no momento; os próximos passos são pequenos acertos de nome.
 
 ---
 
@@ -27,7 +27,6 @@ Servidor MCP de PCDTs da Conitec (pacote galeno_mcp, DuckDB local, LLM local). S
 ## INFRA
 - CI: `.github/workflows/ci.yml` (ruff, ruff format --check, mypy e pytest em ubuntu-latest, Python 3.12 com uv).
 - Execução: stdio por padrão; modo connector HTTP por `TRANSPORTE=streamable-http` (units em `deploy/systemd/`). Onde o connector roda hoje: a conferir.
-- LLM local compatível com a API OpenAI (QWEN_ENDPOINT no `.env`); a fila de GPU da máquina de experimentos pode deixá-lo ocupado.
 
 ## HISTORICO
 - Primeira versão pública 0.1.0 em 2026-09-24 (CHANGELOG.md).

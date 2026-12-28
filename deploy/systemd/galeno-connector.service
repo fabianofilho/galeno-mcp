@@ -10,8 +10,7 @@
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now galeno-connector
 #
-# Neste modo o servidor nao chama o LLM: resumir_conduta devolve o link do PDF
-# e um aviso de que nao ha resumo. A coleta dos PCDTs NAO roda aqui: ela e
+# A coleta dos PCDTs NAO roda aqui: ela e
 # galeno-sync.service (disparada por galeno-sync.timer), que hoje grava direto
 # na base servida. Enquanto ela roda, as consultas recebem o aviso de base
 # travada. Este processo so le.

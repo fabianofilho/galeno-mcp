@@ -1,4 +1,4 @@
-"""As duas tools: consultar protocolo e resumir conduta."""
+"""A tool de consulta aos protocolos."""
 
 from __future__ import annotations
 
@@ -9,16 +9,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from galeno_mcp.llm.fila_gpu import mensagem_llm_indisponivel
-from galeno_mcp.llm.qwen_client import QwenClient, QwenIndisponivel
-from galeno_mcp.llm.resumir import ResumoConduta, resumir
 from galeno_mcp.store.db import BaseIndisponivel, conectar
 from galeno_mcp.store.queries import (
     buscar_condicao,
     buscar_no_texto,
     contar_condicao,
     contar_no_texto,
-    por_identificador,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,16 +34,6 @@ AVISO_SO_NO_TEXTO = (
 # Teto da busca no texto. Quem cai nela é quem não achou o PCDT pelo nome, e os
 # achados só citam o termo; mais que isso vira ruído na resposta.
 TETO_TEXTO = 20
-AVISO_LEITURA = (
-    "O resumo é uma ajuda de leitura gerada por LLM local, não substitui o protocolo. "
-    "Confira a citação literal e abra o PDF completo antes de qualquer decisão."
-)
-AVISO_SEM_LLM_NO_CONNECTOR = (
-    "Este servidor está em modo connector (HTTP público) e não gera resumos: não há "
-    "LLM ligado a ele e não existe resumo guardado para este protocolo e contexto. "
-    "Nenhum resumo foi produzido. Abra o PDF completo pelo link, ou rode o servidor "
-    "localmente por stdio com um LLM configurado para obter o resumo com citação conferida."
-)
 
 
 class Protocolo(BaseModel):
@@ -98,15 +84,6 @@ class RespostaConsulta(BaseModel):
         ),
     )
     resultados: list[Protocolo]
-    aviso: str | None = None
-
-
-class RespostaResumo(BaseModel):
-    identificador: str
-    condicao: str
-    contexto_clinico: str
-    resumo: ResumoConduta | None = None
-    url_pdf: str | None = None
     aviso: str | None = None
 
 
@@ -207,107 +184,4 @@ async def buscar_pcdt(
         truncado=truncado,
         resultados=[_para_modelo(linha, origem) for linha in linhas],
         aviso=aviso,
-    )
-
-
-async def resumir_conduta(
-    pcdt_id: str,
-    contexto_clinico: str,
-    *,
-    caminho_db: str,
-    qwen_endpoint: str,
-    qwen_model: str,
-    timeout_segundos: float = 180.0,
-    permitir_llm: bool = True,
-) -> RespostaResumo:
-    """Resumo da conduta do protocolo, direcionado a um contexto clínico.
-
-    Com ``permitir_llm=False`` (modo connector) o LLM não é chamado. Não há cache
-    de resumos, então a resposta traz o protocolo, o link do PDF e um aviso
-    explícito de que nenhum resumo foi gerado, com ``resumo=None``.
-    """
-    linha, aviso = _ler(caminho_db, lambda c: por_identificador(c, pcdt_id.strip().lower()))
-    if aviso:
-        return RespostaResumo(
-            identificador=pcdt_id, condicao="", contexto_clinico=contexto_clinico, aviso=aviso
-        )
-    if linha is None:
-        return RespostaResumo(
-            identificador=pcdt_id,
-            condicao="",
-            contexto_clinico=contexto_clinico,
-            aviso=(
-                f"Nenhum protocolo com identificador {pcdt_id!r}. "
-                "Use buscar_pcdt para achar o identificador correto."
-            ),
-        )
-
-    texto = linha.get("texto_completo")
-    if not texto:
-        return RespostaResumo(
-            identificador=linha["identificador"],
-            condicao=linha["condicao"],
-            contexto_clinico=contexto_clinico,
-            url_pdf=linha.get("url_pdf"),
-            aviso=(
-                "O texto completo deste protocolo ainda não foi coletado. "
-                "Abra o PDF pelo link, ou rode 'pcdt-cli sync' para baixá-lo."
-            ),
-        )
-
-    if not permitir_llm:
-        # Modo connector: nenhuma chamada ao LLM. Quem hospeda não paga
-        # inferência por todo mundo, e nada é inventado no lugar do resumo.
-        return RespostaResumo(
-            identificador=linha["identificador"],
-            condicao=linha["condicao"],
-            contexto_clinico=contexto_clinico,
-            url_pdf=linha.get("url_pdf"),
-            aviso=AVISO_SEM_LLM_NO_CONNECTOR,
-        )
-
-    try:
-        async with QwenClient(
-            qwen_endpoint, qwen_model, timeout_segundos=timeout_segundos
-        ) as cliente:
-            if not await cliente.esta_vivo():
-                raise QwenIndisponivel(mensagem_llm_indisponivel())
-            resultado = await resumir(
-                cliente,
-                condicao=linha["condicao"],
-                texto_protocolo=texto,
-                contexto_clinico=contexto_clinico,
-            )
-    except QwenIndisponivel as erro:
-        return RespostaResumo(
-            identificador=linha["identificador"],
-            condicao=linha["condicao"],
-            contexto_clinico=contexto_clinico,
-            url_pdf=linha.get("url_pdf"),
-            aviso=(
-                f"Não foi possível resumir: {str(erro).rstrip('.')}. "
-                "O PDF continua acessível pelo link."
-            ),
-        )
-
-    if resultado.citacao_confere:
-        complemento = ""
-    elif resultado.fracao_citacao_verificada >= 0.5:
-        complemento = (
-            f" ATENÇÃO: a citação não aparece contígua no protocolo, embora "
-            f"{int(resultado.fracao_citacao_verificada * 100)}% das frases existam nele, "
-            "é uma costura de trechos de partes diferentes. Confira no PDF antes de citar."
-        )
-    else:
-        complemento = (
-            " ATENÇÃO: a citação NÃO foi encontrada no protocolo. Trate como não confiável "
-            "e confira no PDF."
-        )
-    return RespostaResumo(
-        identificador=linha["identificador"],
-        condicao=linha["condicao"],
-        contexto_clinico=contexto_clinico,
-        resumo=resultado,
-        url_pdf=linha.get("url_pdf"),
-        aviso=AVISO_LEITURA + complemento,
     )
