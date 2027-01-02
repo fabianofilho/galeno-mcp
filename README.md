@@ -83,7 +83,14 @@ claude mcp add galeno --scope user \
 
 ## Uso
 
-### `buscar_pcdt(doenca_ou_condicao: str, limite=10)`
+### `buscar_pcdt(doenca_ou_condicao: str, limite=10, detalhe=None)`
+
+`detalhe` é o assunto dentro do protocolo ("critérios de inclusão"), nunca o caso de um
+paciente. Com ele, os 3 primeiros protocolos trazem em `trechos` até 3 pedaços literais do
+texto. O texto vem do PDF: o número da referência sai colado na palavra ou na medida, e
+tabela perde as colunas. Dose e esquema, só no PDF.
+
+No Claude, a resposta aparece num cartão (MCP App), com os links do PDF oficial.
 
 `limite` vai de 1 a 100 e vale para a busca pelo nome; acima disso a chamada é recusada.
 

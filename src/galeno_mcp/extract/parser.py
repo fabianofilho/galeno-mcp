@@ -79,7 +79,12 @@ def extrair(conteudo: bytes) -> ProtocoloExtraido:
         import pdfplumber
 
         with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
-            paginas = [pagina.extract_text() or "" for pagina in pdf.pages]
+            paginas = []
+            for pagina in pdf.pages:
+                paginas.append(pagina.extract_text() or "")
+                # Sem fechar, o pdfplumber guarda o desenho de todas: 513 MB num PCDT de 117
+                # páginas, contra 69 MB fechando.
+                pagina.close()
     except Exception as erro:  # noqa: BLE001 - PDF ruim não pode parar a coleta
         logger.warning("extração falhou: %s", type(erro).__name__)
         return ProtocoloExtraido(

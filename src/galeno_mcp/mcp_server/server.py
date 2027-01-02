@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import Icon
+from mcp.types import Icon, ToolAnnotations
 from pydantic import Field
 
 from galeno_mcp.config import Config, carregar_config
@@ -20,6 +20,12 @@ from galeno_mcp.mcp_server.tools.literatura import RespostaLiteratura
 from galeno_mcp.mcp_server.tools.literatura import buscar_literatura as _buscar_literatura
 from galeno_mcp.mcp_server.tools.pcdt import RespostaConsulta
 from galeno_mcp.mcp_server.tools.pcdt import buscar_pcdt as _buscar_pcdt
+from galeno_mcp.mcp_server.widgets import (
+    MIME_WIDGET,
+    TITULO_CONSULTA,
+    URI_CONSULTA,
+    html_da_consulta,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,46 +43,72 @@ ICONE = [
 
 mcp = MCPServer("galeno-mcp", version="0.1.0", icons=ICONE)
 
+# As duas ferramentas só leem. O PubMed fica fora daqui, por isso o mundo aberto nela.
+_SOMENTE_LEITURA = ToolAnnotations(
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
+
+
+@mcp.resource(
+    URI_CONSULTA,
+    name="consulta",
+    title=TITULO_CONSULTA,
+    description="Cartão de cada protocolo de buscar_pcdt, com o link do PDF oficial (MCP App).",
+    mime_type=MIME_WIDGET,
+)
+def _cartao_consulta() -> str:
+    return html_da_consulta()
+
+
 # Teto do parâmetro limite. O connector é público: sem teto, uma chamada com
 # limite enorme devolve a base inteira e um cliente em laço multiplica isso.
 LIMITE_MAXIMO = 100
 
 
-@mcp.tool(icons=ICONE)
+@mcp.tool(
+    title="Protocolos clínicos do SUS (PCDT)",
+    annotations=_SOMENTE_LEITURA.model_copy(update={"title": "Protocolos clínicos do SUS (PCDT)"}),
+    icons=ICONE,
+    meta={"ui": {"resourceUri": URI_CONSULTA}, "ui/resourceUri": URI_CONSULTA},
+)
 async def buscar_pcdt(
     doenca_ou_condicao: str,
     limite: Annotated[int, Field(ge=1, le=LIMITE_MAXIMO)] = 10,
+    detalhe: Annotated[str | None, Field(max_length=200)] = None,
 ) -> RespostaConsulta:
-    """Consulta o PCDT vigente do Ministério da Saúde para uma doença ou condição.
+    """Acha o PCDT vigente do Ministério da Saúde para uma doença ou condição.
 
-    Procura primeiro no nome dos PCDTs, sem acento, com as palavras em qualquer
-    ordem e aceitando algumas siglas ("HAS", "DPOC", "DM2") e a grafia "diabetes
-    mellitus". Se o nome não casar, procura o termo no texto dos protocolos e
-    devolve até `limite` (no máximo 20), com origem="texto" e um aviso: esses só
-    citam o termo e muitas vezes não são o PCDT da condição. No texto, um termo de
-    várias palavras precisa aparecer como frase ("prótese mamária" não casa com
-    "prótese" num parágrafo e "mamária" em outro).
+    PCDT é o Protocolo Clínico e Diretrizes Terapêuticas do SUS. A busca é pelo nome,
+    sem acento, com algumas siglas ("HAS", "DPOC", "DM2"). Se o nome não casar, vêm os
+    protocolos que só citam o termo no texto, com origem="texto" e um aviso: muitas vezes
+    não são o PCDT da condição.
 
-    A resposta traz `total` (quantos casam na base) e `retornados` (quantos vieram).
-    Com `truncado=true`, não conte os resultados para dizer quantos protocolos
-    tratam do assunto: um termo comum aparece no texto de dezenas deles.
+    É consulta a documento público: devolve condição, portaria, links do PDF completo e do
+    resumido, seções e, com `detalhe`, trechos literais. Não analisa caso de paciente, não
+    resume e não recomenda conduta. O protocolo completo está no link do PDF.
 
-    Cada resultado traz identificador, nome da
-    condição, portaria, link do PDF completo e do PCDT resumido, seções extraídas
-    e se o texto completo já foi coletado. O status vem do CSV de dados abertos
-    e só existe para parte dos PCDTs; null não quer dizer que o protocolo não
-    está aprovado. Se houver mais de um protocolo pelo nome, devolve todos (até
-    10), a escolha é de quem pergunta.
+    `total` conta quantos casam na base e `retornados`, quantos vieram. O status vem dos
+    dados abertos e só existe para parte dos PCDTs; null não indica protocolo sem aprovação.
 
     Args:
         doenca_ou_condicao: nome da doença ou condição, por exemplo "asma".
         limite: quantos protocolos trazer, de 1 a 100 pelo nome e até 20 pelo texto.
+        detalhe: o assunto dentro do protocolo, em poucas palavras, por exemplo
+            "critérios de inclusão". É tema, não caso: dado de paciente não faz parte dele.
     """
     config = carregar_config()
-    return await _buscar_pcdt(doenca_ou_condicao, caminho_db=str(config.duckdb_path), limite=limite)
+    return await _buscar_pcdt(
+        doenca_ou_condicao, caminho_db=str(config.duckdb_path), limite=limite, detalhe=detalhe
+    )
 
 
-@mcp.tool(icons=ICONE)
+@mcp.tool(
+    title="Artigos do PubMed",
+    annotations=_SOMENTE_LEITURA.model_copy(
+        update={"title": "Artigos do PubMed", "open_world_hint": True}
+    ),
+    icons=ICONE,
+)
 async def buscar_literatura(
     termo: str,
     limite: Annotated[int, Field(ge=1, le=LIMITE_MAXIMO)] = 10,
